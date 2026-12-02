@@ -44,7 +44,9 @@ function md(src) {
 }
 
 function toast(msg, type = "info", ms = 3500) {
-  const t = html(`<div class="toast ${type}">${esc(msg)}</div>`);
+  let text = String(msg ?? "");
+  if (text.length > 600) text = text.slice(0, 600) + "…";
+  const t = html(`<div class="toast ${type}">${esc(text)}</div>`);
   $("#toasts").appendChild(t);
   setTimeout(() => t.remove(), ms);
 }

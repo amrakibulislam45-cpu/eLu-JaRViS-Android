@@ -371,11 +371,14 @@ Views.settings = {
       <form class="card glass" data-save="env"><h3>AI Provider</h3>
       <label>প্রাধান্য<select name="AI_PROVIDER">${["auto", "gemini", "groq", "openrouter", "openai", "ollama"].map(x => `<option ${e.AI_PROVIDER === x ? "selected" : ""}>${x}</option>`).join("")}</select></label>
       <div class="grid c2">
-      <label>Gemini model<input name="GEMINI_MODEL" value="${esc(e.GEMINI_MODEL || "gemini-2.0-flash")}"></label>
-      <label>Groq model<input name="GROQ_MODEL" value="${esc(e.GROQ_MODEL || "llama-3.3-70b-versatile")}"></label>
-      <label>OpenRouter model<input name="OPENROUTER_MODEL" value="${esc(e.OPENROUTER_MODEL || "")}"></label>
+      <label>Gemini model<input name="GEMINI_MODEL" list="mdl-gemini" placeholder="auto" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(e.GEMINI_MODEL || "")}"></label>
+      <label>Groq model<input name="GROQ_MODEL" list="mdl-groq" placeholder="auto" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(e.GROQ_MODEL || "")}"></label>
+      <label>OpenRouter model (free)<input name="OPENROUTER_MODEL" list="mdl-openrouter" placeholder="auto" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(e.OPENROUTER_MODEL || "")}"></label>
+      <datalist id="mdl-gemini"></datalist><datalist id="mdl-groq"></datalist><datalist id="mdl-openrouter"></datalist>
       <label>OpenAI-compatible Base URL<input name="OPENAI_BASE_URL" value="${esc(e.OPENAI_BASE_URL || "https://api.openai.com/v1")}"></label>
       <label>Ollama (অফলাইন AI) চালু? (1/0)<input name="OLLAMA_ENABLED" value="${esc(e.OLLAMA_ENABLED || "0")}"></label><label>Ollama model<input name="OLLAMA_MODEL" value="${esc(e.OLLAMA_MODEL || "qwen2.5:1.5b")}"></label></div>
+      <p class="small muted">মডেলের ঘর খালি রাখলে বা <b>auto</b> লিখলে অ্যাপ নিজেই কাজ করা মডেল বেছে নেবে। কোনো মডেল বন্ধ হয়ে গেলেও অ্যাপ নিজে ঠিক করে নেয়।</p>
+      <div class="row"><button type="button" class="btn sm" data-mlist="gemini">🔎 Gemini মডেল</button><button type="button" class="btn sm" data-mlist="groq">🔎 Groq মডেল</button><button type="button" class="btn sm" data-mlist="openrouter">🔎 OpenRouter ফ্রি মডেল</button></div>
       <div class="row"><button class="btn primary">সংরক্ষণ</button><button type="button" class="btn" id="testAI">AI পরীক্ষা করুন</button><span class="small muted">সক্রিয়: ${esc(s.ai.active || "কোনোটি নয়")}</span></div></form></details></div>`);
     pages.push(aiPage);
     // Voice
@@ -428,7 +431,26 @@ Views.settings = {
         toast("সংরক্ষিত হয়েছে", "ok"); App.refreshStatus();
       });
     });
-    $("#testAI", v).onclick = ev => act(ev.target, async () => { const r = await API.post("/api/settings/test-ai"); toast(`${r.provider}: ${r.reply} (${r.ms}ms)`, "ok", 6000); });
+    const MODEL_FIELD = { gemini: "GEMINI_MODEL", groq: "GROQ_MODEL", openrouter: "OPENROUTER_MODEL" };
+    $("#testAI", v).onclick = ev => act(ev.target, async () => {
+      toast("প্রতিটি AI provider পরীক্ষা হচ্ছে…");
+      const r = await API.post("/api/settings/test-ai");
+      (r.results || []).forEach(x => {   // show the model that really works (it may have been replaced automatically)
+        const inp = x.ok && MODEL_FIELD[x.provider] ? $(`input[name="${MODEL_FIELD[x.provider]}"]`, v) : null;
+        if (inp && x.model && x.model !== "auto") inp.value = x.model;
+      });
+      const rows = (r.results || []).map(x => x.ok ? `✅ ${x.provider} · ${x.model} · ${x.ms}ms` : `❌ ${x.provider}: ${x.error}`);
+      modal(`<h3>AI পরীক্ষার ফল (${r.working}/${r.total} চালু)</h3><div class="small aiRes">${rows.map(esc).join("<br><br>")}</div><div class="row" style="justify-content:flex-end;margin-top:1em"><button class="btn primary" data-close>OK</button></div>`);
+      App.refreshStatus();
+    });
+    $$("[data-mlist]", v).forEach(b => b.onclick = () => act(b, async () => {
+      const pid = b.dataset.mlist;
+      const r = await API.post("/api/settings/models", { provider: pid });
+      const dl = $(`#mdl-${pid}`, v); if (dl) dl.innerHTML = (r.models || []).map(m => `<option value="${esc(m)}"></option>`).join("");
+      const inp = $(`input[name="${MODEL_FIELD[pid]}"]`, v);
+      if (inp && r.recommended) inp.value = r.recommended;
+      toast(`${(r.models || []).length}টি মডেল পাওয়া গেছে · সুপারিশ: ${r.recommended || "—"} · সংরক্ষণ চাপুন`, "ok", 6000);
+    }));
     // ---- API keys section ----
     {
       let K = s.keys || {}, preferred = e.AI_PROVIDER || "auto", more = false;

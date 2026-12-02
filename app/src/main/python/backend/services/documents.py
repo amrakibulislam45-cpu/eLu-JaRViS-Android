@@ -43,6 +43,8 @@ def pdf_text_from_bytes(data: bytes, max_pages: int = 60) -> str:
 
 def read_any(path: Path, max_chars: int = 40000) -> dict:
     path = Path(path)
+    if not path.is_file():
+        raise DocError("এটি কোনো ফাইল নয় (ফোল্ডার বা অনুপস্থিত) — একটি ফাইল বেছে নিন")
     ext = path.suffix.lower()
     info = {"name": path.name, "type": ext.lstrip("."), "size": path.stat().st_size}
     if ext == ".pdf":

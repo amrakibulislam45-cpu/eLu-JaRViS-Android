@@ -47,6 +47,14 @@ jobs:
           python3.13 --version
           gradle --version
 
+      # Without your own keystore secret the workflow creates ONE signing key and caches it, so every
+      # later build is signed with the SAME key and the new APK can be installed over the old one.
+      - name: Restore cached signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.elu-signing
+          key: elu-signing-key-v1
+
       - name: Prepare signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -54,18 +62,24 @@ jobs:
           KEY_ALIAS_SECRET: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD_SECRET: ${{ secrets.KEY_PASSWORD }}
         run: |
-          KS="$RUNNER_TEMP/release.jks"
           if [ -n "$KEYSTORE_BASE64" ]; then
+            KS="$RUNNER_TEMP/release.jks"
             echo "$KEYSTORE_BASE64" | base64 -d > "$KS"
             echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD_SECRET" >> "$GITHUB_ENV"
             echo "KEY_ALIAS=$KEY_ALIAS_SECRET" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=${KEY_PASSWORD_SECRET:-$KEYSTORE_PASSWORD_SECRET}" >> "$GITHUB_ENV"
           else
-            echo "No keystore secret found - generating a temporary one."
-            keytool -genkeypair -v -keystore "$KS" -storetype PKCS12 -alias elu \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass elujarvis123 -keypass elujarvis123 \
-              -dname "CN=eLu JaRViS, O=eLu, C=BD"
+            mkdir -p "$HOME/.elu-signing"
+            KS="$HOME/.elu-signing/release.jks"
+            if [ -f "$KS" ]; then
+              echo "Re-using the cached signing key (updates install over the old app)."
+            else
+              echo "No keystore secret and no cached key - generating one (it is cached for the next builds)."
+              keytool -genkeypair -v -keystore "$KS" -storetype PKCS12 -alias elu \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -storepass elujarvis123 -keypass elujarvis123 \
+                -dname "CN=eLu JaRViS, O=eLu, C=BD"
+            fi
             echo "KEYSTORE_PASSWORD=elujarvis123" >> "$GITHUB_ENV"
             echo "KEY_ALIAS=elu" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=elujarvis123" >> "$GITHUB_ENV"

@@ -524,6 +524,10 @@ def files_op():
 @auth.login_required
 def files_read():
     p = files.resolve(request.args.get("path", ""), request.args.get("root", "storage"))
+    if p.is_dir():
+        raise ValueError("এটি একটি ফোল্ডার — পড়ার জন্য একটি ফাইল বেছে নিন")
+    if not p.exists():
+        raise FileNotFoundError("ফাইল পাওয়া যায়নি")
     return ok(doc=documents.read_any(p))
 
 
@@ -531,6 +535,8 @@ def files_read():
 @auth.login_required
 def files_download():
     p = files.resolve(request.args.get("path", ""), request.args.get("root", "storage"))
+    if not p.is_file():
+        raise FileNotFoundError("ফাইল পাওয়া যায়নি")
     return send_from_directory(p.parent, p.name, as_attachment=request.args.get("dl") == "1")
 
 
@@ -1159,6 +1165,15 @@ def _write_env(updates: dict):
         pass
 
 
+def _persist_model(var, model):
+    """Called by llm.py when a retired model was replaced: Settings then shows the model that works."""
+    if os.environ.get(var, "").strip() != model:
+        _write_env({var: model})
+
+
+llm.HEAL_HOOK = _persist_model
+
+
 def _mask_key(k):
     return k[:4] + "••••••" + k[-4:] if len(k) > 12 else "••••"
 
@@ -1277,6 +1292,19 @@ def settings_keys_test():
 @bp.post("/settings/test-ai")
 @auth.login_required
 def settings_test_ai():
+    """Tests every configured provider on its own and reports which model really answered."""
     t0 = time.time()
-    text, prov = llm.chat([{"role": "user", "content": "Reply with exactly: JARVIS online"}], temperature=0)
-    return ok(reply=text, provider=prov, ms=int((time.time() - t0) * 1000))
+    if not llm.configured_providers():
+        raise llm.LLMError("কোনো AI API Key সেট করা নেই। আগে Groq বা Gemini key যোগ করুন।")
+    results = llm.diagnose()
+    good = next((r for r in results if r["ok"]), None)
+    return ok(reply=good["reply"] if good else "", provider=good["provider"] if good else None,
+              model=good.get("model") if good else None, ms=int((time.time() - t0) * 1000),
+              results=results, working=sum(1 for r in results if r["ok"]), total=len(results), ai=llm.status())
+
+
+@bp.post("/settings/models")
+@auth.login_required
+def settings_models():
+    """Live list of models a provider's key can use (fills the model pickers in Settings)."""
+    return ok(**llm.models_for(body().get("provider", "")))

@@ -22,13 +22,13 @@
 1. ZIP extract করে CodeAssist-এ `settings.gradle` থাকা project root খুলুন; source edit করতে পারবেন।
 2. পুরো project একটি GitHub repository-তে upload/push করুন। CodeAssist-এর GitHub integration বা GitHub Android app ব্যবহার করা যায়।
 3. GitHub repository → **Actions** → **Build eLu JaRViS Android APK** → **Run workflow** চাপুন। `main`/`master` branch-এ push করলেও build স্বয়ংক্রিয়ভাবে শুরু হবে।
-4. Workflow সফল হলে Actions run খুলে **Artifacts → eLu-JaRViS-debug-APK** download করুন। ZIP extract করে APK install করুন।
+4. Workflow সফল হলে Actions run খুলে **Artifacts → eLu-JaRViS-release-APK** download করুন। ZIP extract করে APK install করুন।
 
-GitHub Actions build runner-এ JDK 17, Gradle 8.7, Android SDK 30 ও Python 3.13 স্বয়ংক্রিয়ভাবে setup করা আছে। কোনো API key বা `.env` secret GitHub-এ দেওয়ার প্রয়োজন নেই; APK install করার পর অ্যাপের Settings-এ নিজের AI provider key বসাবেন।
+GitHub Actions build runner-এ JDK 17, Gradle 8.7, Android SDK 34 ও Python 3.13 স্বয়ংক্রিয়ভাবে setup করা আছে। কোনো API key বা `.env` secret GitHub-এ দেওয়ার প্রয়োজন নেই; APK install করার পর অ্যাপের Settings-এ নিজের AI provider key বসাবেন।
 
 ### বিকল্প: Android Studio / সাধারণ Gradle build environment
 
-এই project `Android Gradle Plugin 8.6.1 + Chaquopy 17.2.0 + Python 3.13 + Gradle 8.7`-এর জন্য কনফিগার করা। Android SDK platform 30, build-tools 34.0.0 এবং build machine-এ Python 3.13 প্রয়োজন। Chaquopy-এর Python major/minor version build machine-এ app-এর সঙ্গে মিলতে হয়; Chaquopy 17.2.0 Android Gradle Plugin 7.3.x–9.5.x ও minSdk 24+ সমর্থন করে। বিস্তারিত: https://chaquo.com/chaquopy/doc/current/android.html
+এই project `Android Gradle Plugin 8.6.1 + Chaquopy 17.2.0 + Python 3.13 + Gradle 8.7`-এর জন্য কনফিগার করা। Android SDK platform 34, build-tools 34.0.0 এবং build machine-এ Python 3.13 প্রয়োজন। Chaquopy-এর Python major/minor version build machine-এ app-এর সঙ্গে মিলতে হয়; Chaquopy 17.2.0 Android Gradle Plugin 7.3.x–9.5.x ও minSdk 24+ সমর্থন করে। বিস্তারিত: https://chaquo.com/chaquopy/doc/current/android.html
 
 এই প্রস্তুতকরণ পরিবেশে Android SDK/Gradle/CodeAssist toolchain না থাকায় APK compile বা real-device runtime test করা যায়নি। ZIP-টি সম্পূর্ণ Android source project ও cloud-build workflow; ইতোমধ্যে তৈরি বা device-verified APK নয়।
 
@@ -80,11 +80,12 @@ Android 11+ এ broad storage access একটি special app access। File pic
 - Python 3.13 not found / buildPython error: CodeAssist builder-এ Python 3.13 নেই বা Chaquopy build integration support নেই। Compatible Gradle + Python 3.13 environment ব্যবহার করুন।
 - ABI error: `arm64-v8a` প্রধান আধুনিক Android phone ABI; `x86_64` emulator/testing-এর জন্য। পুরনো 32-bit-only device-এর জন্য এই build configured নয়।
 - App খুলে backend start না হলে Android app notification ও build/logcat error দেখুন; app data clear করলে local `.env`, database ও workspace মুছে যেতে পারে।
-- AI reply না এলে Settings → AI Provider-এ key, model, base URL এবং network status পরীক্ষা করুন।
+- AI reply না এলে Settings → AI Provider → Advanced-এ **AI পরীক্ষা করুন** চাপুন; এটি প্রতিটি provider আলাদাভাবে পরীক্ষা করে কোনটি কেন ব্যর্থ হয়েছে দেখায়।
+- **মডেল নিজে ঠিক হয়:** কোনো provider পুরোনো মডেল বন্ধ করে দিলে (যেমন `gemini-2.0-flash` বা ফ্রি থেকে পেইড হওয়া OpenRouter মডেল) অ্যাপ provider-এর live তালিকা থেকে চালু থাকা মডেল বেছে নেয় এবং Settings-এ সেটি সংরক্ষণ করে। মডেলের ঘর খালি রাখলে বা `auto` লিখলে সবসময় সেরা চালু মডেল ব্যবহার হয়। **🔎 মডেল** বাটনে provider-এর বর্তমান মডেল তালিকা দেখা যায়। OpenRouter-এ শুধু ফ্রি মডেল স্বয়ংক্রিয়ভাবে বাছা হয় (টাকা কাটে না)।
 
 ---
 
-**Project version:** 2.0.0 Standalone Android source + GitHub Actions build
+**Project version:** 2.0.1 Standalone Android source + GitHub Actions build
 **Package:** `com.elu.jarvis`
 **Min Android:** API 24 (Android 7.0)
 **Target:** API 30 (Android 11)
@@ -95,5 +96,6 @@ Android 11+ এ broad storage access একটি special app access। File pic
 
 - **কারণ:** Chaquopy 17.x-এ build মেশিনের Python-এর major.minor ভার্সন অ্যাপের Python (3.13)-এর সমান হতে হয়। `ubuntu-latest`-এ ডিফল্ট Python 3.12, আর workflow-তে `actions/setup-python` (3.13) ছিল না, তাই Gradle কয়েক সেকেন্ডেই fail করত।
 - **সমাধান:** নতুন `.github/workflows/build-android.yml`-এ Python 3.13 setup, Gradle 8.7, Android SDK 34 এবং স্বয়ংক্রিয় signing যোগ করা হয়েছে। `Pillow`, `cryptography`, `lxml` এখন pin করা নেই, যাতে Chaquopy-র Android wheel পাওয়া যায়।
-- নিজের keystore ব্যবহার করতে চাইলে GitHub Secrets-এ `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` দিন; না দিলে workflow নিজে একটি keystore তৈরি করে APK sign করবে।
+- নিজের keystore ব্যবহার করতে চাইলে GitHub Secrets-এ `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` দিন। না দিলে workflow একবার একটি keystore তৈরি করে GitHub cache-এ রেখে দেয় এবং পরের সব build-এ **একই key** দিয়ে sign করে, ফলে নতুন APK পুরোনো অ্যাপের ওপর আপডেট হিসেবে install হয়। (cache ৭ দিন অব্যবহৃত থাকলে মুছে যেতে পারে; স্থায়ী সমাধানের জন্য Secrets ব্যবহার করুন।)
+- নতুন APK install করতে গিয়ে "App not installed" এলে বুঝবেন আগের APK অন্য key দিয়ে sign করা ছিল। তখন Settings → নিরাপত্তা → **⬇ সম্পূর্ণ ব্যাকআপ** নিয়ে পুরোনো অ্যাপ uninstall করে নতুনটি install করুন (এটি একবারই লাগবে)।
 - ZIP-এর ভিতরের `eLu-JaRViS-Android` ফোল্ডারের **ভিতরের ফাইলগুলো** repository-র root-এ রাখুন (যাতে `settings.gradle` ও `.github` সরাসরি root-এ থাকে)।

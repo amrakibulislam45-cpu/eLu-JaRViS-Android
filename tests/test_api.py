@@ -85,7 +85,11 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.c.get(f).status_code, 200)
 
     def test_documents_create_and_read(self):
+        import importlib.util
         for t in ("pdf", "docx", "xlsx", "txt"):
+            mod = {"pdf": "fpdf", "docx": "docx", "xlsx": "openpyxl"}.get(t)
+            if mod and importlib.util.find_spec(mod) is None:
+                continue  # optional library not installed on this machine (it is bundled in the APK)
             content = "name,score\nA,10\nB,20" if t == "xlsx" else "প্রথম লাইন\nSecond line"
             r = self.c.post("/api/documents/create", json={"type": t, "title": f"Test {t}", "content": content}).get_json()
             self.assertTrue(r["ok"], (t, r))

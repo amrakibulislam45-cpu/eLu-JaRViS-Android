@@ -275,3 +275,9 @@ details summary { cursor: pointer; color: var(--accent); }
 .aikeys .kAdv { margin-top: 18px; }
 .aikeys .kAdv summary { cursor: pointer; color: var(--muted); padding: .5em 0; }
 .aikeys .kAdv form { margin-top: 8px; }
+
+/* ---- long error messages must wrap inside the screen (never run off the right edge) ---- */
+.toasts { grid-template-columns: minmax(0, 1fr); max-width: calc(100vw - 16px); }
+.toast { min-width: 0; overflow-wrap: anywhere; word-break: break-word; white-space: pre-line; max-height: 45vh; overflow-y: auto; }
+.modal-card { overflow-wrap: anywhere; word-break: break-word; }
+.aiRes { white-space: normal; line-height: 1.6; overflow-wrap: anywhere; }
