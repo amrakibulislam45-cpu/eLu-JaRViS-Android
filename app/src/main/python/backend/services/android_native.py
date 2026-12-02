@@ -56,7 +56,8 @@ def location():
 def device_info(): return _json(_bridge().deviceJson())
 def notify(title, content, nid="jarvis", sound=True): return _bridge().notifyUser(str(title), str(content), str(nid), bool(sound))
 def toast(text): return _bridge().toast(str(text))
-def speak(text, lang=None, rate=1.0): return _bridge().speak(str(text), str(lang or "bn-BD"), float(rate))
+def speak(text, lang=None, rate=1.0, pitch=1.0): return _bridge().speak(str(text), str(lang or "bn-BD"), float(rate), float(pitch))
+def stop_speaking(): return _bridge().stopSpeaking()
 def vibrate(ms=400): return _bridge().vibrate(int(ms))
 def torch(on): return _bridge().torch(bool(on))
 def volume(stream=None, level=None):

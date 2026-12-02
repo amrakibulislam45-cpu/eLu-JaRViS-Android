@@ -55,6 +55,7 @@ public class MainActivity extends Activity {
     private JarvisWebInterface jarvisWebInterface;
     private SpeechRecognizer speechRecognizer;
     private String pendingSpeechLanguage = "bn-BD";
+    private boolean pendingPreferOffline = false;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -142,8 +143,13 @@ public class MainActivity extends Activity {
     }
 
     public void startNativeSpeechRecognition(String language) {
+        startNativeSpeechRecognition(language, false);
+    }
+
+    public void startNativeSpeechRecognition(String language, boolean preferOffline) {
         runOnUiThread(() -> {
             pendingSpeechLanguage = (language == null || language.trim().isEmpty()) ? "bn-BD" : language;
+            pendingPreferOffline = preferOffline;
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_NATIVE_SPEECH_PERMISSION);
                 return;
@@ -165,7 +171,12 @@ public class MainActivity extends Activity {
                     return;
                 }
                 stopNativeSpeechRecognition();
-                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+                if (pendingPreferOffline && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                        && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+                    speechRecognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
+                } else {
+                    speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+                }
                 speechRecognizer.setRecognitionListener(new RecognitionListener() {
                     @Override public void onReadyForSpeech(Bundle params) { dispatchSpeechEvent("ready", "", false); }
                     @Override public void onBeginningOfSpeech() { dispatchSpeechEvent("begin", "", false); }

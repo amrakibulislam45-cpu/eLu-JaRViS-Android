@@ -37,7 +37,7 @@ GitHub Actions build runner-এ JDK 17, Gradle 8.7, Android SDK 34 ও Python 3.
 1. APK ইনস্টল করে eLu JaRViS খুলুন।
 2. প্রথমবার Android-এর permission prompt আসবে। সব permission একসাথে দেওয়া বাধ্যতামূলক নয়; যে feature ব্যবহার করবেন শুধু সেই permission-ও দিতে পারেন।
 3. Owner username/password বা PIN setup সম্পন্ন করুন।
-4. Settings → AI Provider থেকে নিজের provider/API key দিন। API key অ্যাপের private `.env` file-এ থাকবে; ZIP-এর মধ্যে কোনো ব্যক্তিগত key নেই।
+4. Settings → AI Provider থেকে নিজের provider/API key দিন। Android APK-তে API key Android Keystore-সুরক্ষিত AES-GCM vault-এ থাকবে; desktop development mode-এ private `.env` fallback ব্যবহৃত হয়। ZIP-এর মধ্যে কোনো ব্যক্তিগত key নেই।
 5. AI, web search, weather, cloud Whisper, email, image generation, smart-home server-এর মতো online/integrated feature-এর জন্য internet এবং সংশ্লিষ্ট API/service configuration প্রয়োজন। Ollama provider configuration রাখা হয়েছে, কিন্তু Ollama engine বা model APK-এর মধ্যে bundle করা হয়নি; সেটি আলাদাভাবে reachable local/remote server-এ চালু থাকতে হবে। Standalone মানে অন্য কোনো অ্যাপ ছাড়া চলে; সব AI কাজ offline হবে—এমন নয়।
 
 ## ৪. Android permission ও সেটিংস
@@ -59,9 +59,11 @@ Android 11+ এ broad storage access একটি special app access। File pic
 
 ## ৫. Feature status এবং Android-এর বাস্তব সীমা
 
-**Embedded/native-এ চালু:** AI chat/provider configuration, account/auth, memory, conversation, task/reminder scheduler, optional reboot auto-start, home-screen Open/Stop widget, alarm intent, notification/TTS/vibration, battery/Wi-Fi/device status, location (permission থাকলে), clipboard, volume/brightness, torch, camera access, contacts/SMS/call log/call, app list/launch, file manager, upload/share/open, notes/calendar/events, documents, finance, security utilities, education, smart-home integrations এবং native Android voice recognition and cloud voice input।
+**Embedded/native-এ চালু:** AI chat/provider configuration, account/auth, memory, conversation, task/reminder scheduler, optional reboot auto-start, home-screen Open/Stop widget, alarm intent, notification/TTS/vibration, battery/Wi-Fi/device status, location (permission থাকলে), clipboard, volume/brightness, torch, camera access, contacts/SMS/call log/call, app list/launch, file manager, upload/share/open, notes/calendar/events, documents, finance, security utilities, education, smart-home integrations; Android Native TTS, capability-checked Android speech recognition এবং explicit consent-সহ cloud audio transcription।
 
 **পরিবর্তিত implementation:** ভিডিও duration/frame extraction Android `MediaMetadataRetriever` ব্যবহার করে; image enhance-এর জন্য Pillow bundle করা হয়েছে; OCR Tesseract binary না থাকলে AI Vision fallback ব্যবহার করে।
+
+**ভয়েসের বর্তমান সীমা:** dedicated low-power always-on wake-word model নেই; foreground wake phrase-টি recognition-service loop, ২৪/৭ offline detector নয়। এই build-এ cloud neural TTS adapter নেই। Android on-device STT device ও recognition service অনুযায়ী বদলাতে পারে; availability না থাকলে LOCAL_ONLY mode অডিও upload বা online recognizer ব্যবহার করবে না।
 
 **নির্দিষ্ট runtime না থাকায় সীমিত:** FFmpeg ভিত্তিক ভিডিও trim/compress/audio extraction এবং Tesseract offline OCR command bundled নয়। Video frame analysis চালু; audio transcription-এর জন্য upload করা audio বা supported cloud transcription দরকার। AI coding generation/explain/debug/review, project creation, file editing ও ZIP/project handling চালু; কিন্তু arbitrary user code একই app process-এ চালানো নিরাপত্তার কারণে বন্ধ, আর Node/C/C++/Java/Bash compiler runtime APK-তে bundled নয়।
 
@@ -69,7 +71,7 @@ Android 11+ এ broad storage access একটি special app access। File pic
 
 ## ৬. Data, privacy ও network
 
-- Database, uploads, generated files, workspace, logs এবং API-key `.env` app-private internal storage-এ রাখা হয়। App uninstall করলে internal data মুছে যেতে পারে; app-এর Backup/Export feature ব্যবহার করে প্রয়োজনীয় ফাইল আলাদা করে রাখুন।
+- Database, uploads, generated files, workspace ও logs app-private internal storage-এ রাখা হয়। Android APK-তে API keys, tokens ও passwords AES-GCM দ্বারা encrypt করে Android Keystore-protected key দিয়ে সংরক্ষণ করা হয়; legacy `.env` secret startup-এ migrate ও verify করার পর plaintext line সরানো হয়। Desktop development fallback-এ `.env` ব্যবহার হয়, সেটি private রাখতে হবে. App uninstall করলে internal data মুছে যেতে পারে; app-এর Backup/Export feature ব্যবহার করে প্রয়োজনীয় ফাইল আলাদা করে রাখুন।
 - লোকাল Flask backend কেবল `127.0.0.1:8765`-এ bind করে; LAN-এ expose করা হয়নি।
 - AI provider, web search, weather, email ও smart-home service-এ পাঠানো তথ্য সংশ্লিষ্ট provider/service-এর মাধ্যমে যায়। API key কাউকে শেয়ার করবেন না।
 - SMS, contacts, call log, location, files এবং camera অত্যন্ত ব্যক্তিগত ডেটা; প্রয়োজন না হলে সংশ্লিষ্ট permission বন্ধ রাখুন।
@@ -85,17 +87,25 @@ Android 11+ এ broad storage access একটি special app access। File pic
 
 ---
 
-**Project version:** 2.0.1 Standalone Android source + GitHub Actions build
+**Project version:** 2.1.0 Hybrid Voice + Android Keystore source + GitHub Actions build
 **Package:** `com.elu.jarvis`
 **Min Android:** API 24 (Android 7.0)
 **Target:** API 30 (Android 11)
 **Python runtime:** Chaquopy / CPython 3.13
 
 
+## ৮. Hybrid Voice & Secure Key Vault (2.1.0)
+
+- Voice Settings-এ `AUTO`, `LOCAL_ONLY`, `PREMIUM_CLOUD`, `MANUAL_PROVIDER`, `LOW_POWER` ও `DATA_SAVER` mode রয়েছে। STT engine নির্বাচন capability অনুযায়ী হয়; Android on-device availability সত্য হলে তবেই সেটিকে local বলা হয়।
+- Cloud STT audio upload default-এ বন্ধ। ব্যবহারকারী Voice Settings-এ অনুমতি দিলে এবং `LOCAL_ONLY`, `LOW_POWER`, `DATA_SAVER` mode-এর বাইরে থাকলেই uploaded audio `/api/voice/stt` route-এ গ্রহণ হয়।
+- Voice preferences backend SQLite settings-এ persist হয়। Profile, speaking speed ও manual override রয়েছে। Bengali/English voice availability Android-এর installed TTS voices-এর ওপর নির্ভর করে।
+- Android app-এর API keys ও service tokens `ApiKeyVault`-এ AES-GCM encrypted রাখে; AES key Android Keystore দ্বারা সুরক্ষিত। প্রথম boot-এ পুরোনো `.env` secrets vault-এ write/verify হওয়ার পর file থেকে সরানো হয়।
+- No dedicated neural cloud TTS or low-power wake-word model is bundled. Unavailable capability-কে router unavailable হিসেবে দেখায়।
+
 ## GitHub Actions build error (exit code 1) — কারণ ও সমাধান (v6)
 
 - **কারণ:** Chaquopy 17.x-এ build মেশিনের Python-এর major.minor ভার্সন অ্যাপের Python (3.13)-এর সমান হতে হয়। `ubuntu-latest`-এ ডিফল্ট Python 3.12, আর workflow-তে `actions/setup-python` (3.13) ছিল না, তাই Gradle কয়েক সেকেন্ডেই fail করত।
-- **সমাধান:** নতুন `.github/workflows/build-android.yml`-এ Python 3.13 setup, Gradle 8.7, Android SDK 34 এবং স্বয়ংক্রিয় signing যোগ করা হয়েছে। `Pillow`, `cryptography`, `lxml` এখন pin করা নেই, যাতে Chaquopy-র Android wheel পাওয়া যায়।
-- নিজের keystore ব্যবহার করতে চাইলে GitHub Secrets-এ `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` দিন। না দিলে workflow একবার একটি keystore তৈরি করে GitHub cache-এ রেখে দেয় এবং পরের সব build-এ **একই key** দিয়ে sign করে, ফলে নতুন APK পুরোনো অ্যাপের ওপর আপডেট হিসেবে install হয়। (cache ৭ দিন অব্যবহৃত থাকলে মুছে যেতে পারে; স্থায়ী সমাধানের জন্য Secrets ব্যবহার করুন।)
-- নতুন APK install করতে গিয়ে "App not installed" এলে বুঝবেন আগের APK অন্য key দিয়ে sign করা ছিল। তখন Settings → নিরাপত্তা → **⬇ সম্পূর্ণ ব্যাকআপ** নিয়ে পুরোনো অ্যাপ uninstall করে নতুনটি install করুন (এটি একবারই লাগবে)।
+- **সমাধান:** নতুন `.github/workflows/build-android.yml`-এ Python 3.13 setup, Gradle 8.7, Android SDK 34 এবং protected GitHub Secrets-ভিত্তিক release signing এবং secrets না থাকলে debug APK build-এর নিরাপদ fallback যোগ করা হয়েছে। `Pillow`, `cryptography`, `lxml` এখন pin করা নেই, যাতে Chaquopy-র Android wheel পাওয়া যায়।
+- Android-এর API key vault হলো runtime credential vault; APK signing-এর keystore থেকে এটি আলাদা। Production release-signing-এর জন্য GitHub Secrets-এ নিজের `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` দিন। কোনো release signing secret না থাকলে workflow `assembleDebug` চালিয়ে standard Android debug key দিয়ে signed debug APK দেয়; সেটি production release key-এর বিকল্প নয়। Repository-তে কোনো private signing key বা password রাখা হয় না।
+- Production APK পুরোনো install-এর ওপর update হবে কেবল একই signing keystore দিয়ে build করলে। Signing key হারালে বা ভিন্ন key ব্যবহার করলে Android install update প্রত্যাখ্যান করতে পারে; নিজের signing key নিরাপদ offline backup-এ রাখুন।
 - ZIP-এর ভিতরের `eLu-JaRViS-Android` ফোল্ডারের **ভিতরের ফাইলগুলো** repository-র root-এ রাখুন (যাতে `settings.gradle` ও `.github` সরাসরি root-এ থাকে)।

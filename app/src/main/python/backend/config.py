@@ -10,7 +10,7 @@ from pathlib import Path
 BASE_DIR = Path(os.environ.get("JARVIS_HOME", Path(__file__).resolve().parent.parent)).resolve()
 ENV_FILE = Path(os.environ.get("JARVIS_ENV_FILE", str(BASE_DIR / ".env"))).resolve()
 APP_NAME = "eLu JaRViS"
-APP_VERSION = "2.0.1-standalone"
+APP_VERSION = "2.1.0-hybrid"
 
 
 def _load_env_file(path: Path) -> None:

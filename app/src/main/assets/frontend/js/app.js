@@ -12,7 +12,9 @@ const App = {
   settings: { profile: {} }, current: null, onLeave: null, _poll: null,
 
   async boot() {
-    this.applyUI(JSON.parse(localStorage.getItem("jarvis_ui") || "{}"));
+    let savedUI = {};
+    try { savedUI = JSON.parse(localStorage.getItem("jarvis_ui") || "{}"); } catch {}
+    this.applyUI(savedUI);
     this.bindShell();
     let h;
     try { h = await API.get("/api/health"); }
@@ -58,6 +60,7 @@ const App = {
       this.settings = s;
       if (s.ui && Object.keys(s.ui).length) this.applyUI(s.ui);
     } catch {}
+    await Voice.loadSettings();
     this.renderNav();
     window.onhashchange = () => this.route();
     this.route();

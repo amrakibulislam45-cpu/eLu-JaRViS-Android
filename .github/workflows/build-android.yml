@@ -47,15 +47,9 @@ jobs:
           python3.13 --version
           gradle --version
 
-      # Without your own keystore secret the workflow creates ONE signing key and caches it, so every
-      # later build is signed with the SAME key and the new APK can be installed over the old one.
-      - name: Restore cached signing key
-        uses: actions/cache@v4
-        with:
-          path: ~/.elu-signing
-          key: elu-signing-key-v1
-
-      - name: Prepare signing key
+      # Production signing credentials are supplied only through protected GitHub Secrets.
+      # Without them, build a debug APK signed by the standard Android debug key.
+      - name: Prepare signing configuration
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD_SECRET: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -63,41 +57,40 @@ jobs:
           KEY_PASSWORD_SECRET: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
+            if [ -z "$KEYSTORE_PASSWORD_SECRET" ] || [ -z "$KEY_ALIAS_SECRET" ]; then
+              echo "KEYSTORE_PASSWORD and KEY_ALIAS are required with KEYSTORE_BASE64" >&2
+              exit 1
+            fi
             KS="$RUNNER_TEMP/release.jks"
             echo "$KEYSTORE_BASE64" | base64 -d > "$KS"
             echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD_SECRET" >> "$GITHUB_ENV"
             echo "KEY_ALIAS=$KEY_ALIAS_SECRET" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=${KEY_PASSWORD_SECRET:-$KEYSTORE_PASSWORD_SECRET}" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PATH=$KS" >> "$GITHUB_ENV"
+            echo "BUILD_VARIANT=release" >> "$GITHUB_ENV"
+            echo "Production signing secrets found; building release APK."
           else
-            mkdir -p "$HOME/.elu-signing"
-            KS="$HOME/.elu-signing/release.jks"
-            if [ -f "$KS" ]; then
-              echo "Re-using the cached signing key (updates install over the old app)."
-            else
-              echo "No keystore secret and no cached key - generating one (it is cached for the next builds)."
-              keytool -genkeypair -v -keystore "$KS" -storetype PKCS12 -alias elu \
-                -keyalg RSA -keysize 2048 -validity 10000 \
-                -storepass elujarvis123 -keypass elujarvis123 \
-                -dname "CN=eLu JaRViS, O=eLu, C=BD"
-            fi
-            echo "KEYSTORE_PASSWORD=elujarvis123" >> "$GITHUB_ENV"
-            echo "KEY_ALIAS=elu" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=elujarvis123" >> "$GITHUB_ENV"
+            echo "BUILD_VARIANT=debug" >> "$GITHUB_ENV"
+            echo "No signing secrets supplied; building a debug APK signed by Android's debug key."
           fi
-          echo "KEYSTORE_PATH=$KS" >> "$GITHUB_ENV"
           echo "CHAQUOPY_BUILD_PYTHON=${{ steps.py.outputs.python-path }}" >> "$GITHUB_ENV"
 
-      - name: Build release
-        run: gradle --no-daemon --stacktrace :app:assembleRelease
+      - name: Build APK
+        run: |
+          if [ "$BUILD_VARIANT" = "release" ]; then
+            gradle --no-daemon --stacktrace :app:assembleRelease
+          else
+            gradle --no-daemon --stacktrace :app:assembleDebug
+          fi
 
-      - name: Remove keystore
+      - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: eLu-JaRViS-release-APK
-          path: app/build/outputs/apk/release/*.apk
+          name: eLu-JaRViS-${{ env.BUILD_VARIANT }}-APK
+          path: app/build/outputs/apk/${{ env.BUILD_VARIANT }}/*.apk
           if-no-files-found: error
           retention-days: 14

@@ -247,6 +247,7 @@ Views.voice = {
     v.innerHTML = "";
     const wrap = html(`<div class="grid">
       <div class="card glass" style="text-align:center"><div id="vCore"></div><div class="core-label" id="vLabel">কোর-এ ট্যাপ করে কথা বলুন</div>
+        <p id="vEngineInfo" class="small muted">ইঞ্জিনের সক্ষমতা যাচাই হচ্ছে…</p>
         <p id="vHeard" class="muted" style="min-height:1.5em"></p>
         <div class="row" style="justify-content:center">
           <button class="btn" id="vStop">⏹ থামাও</button>
@@ -258,11 +259,30 @@ Views.voice = {
     v.appendChild(wrap);
     const core = makeCore(); $("#vCore", wrap).appendChild(core);
     const heard = $("#vHeard", wrap), msgs = $("#vMsgs", wrap), label = $("#vLabel", wrap);
-    Voice.on("state", s => { if (label.isConnected) label.textContent = { idle: "কোর-এ ট্যাপ করে কথা বলুন", listening: "শুনছি…", thinking: "চিন্তা করছি…", speaking: "বলছি… (থামাতে ট্যাপ করুন)" }[s]; });
+    const engineInfo = $("#vEngineInfo", wrap);
+    Voice.on("state", s => { if (label.isConnected) label.textContent = ({ idle: Voice.status().wakeListening ? "জার্ভিস শব্দ শুনছি…" : "কোর-এ ট্যাপ করে কথা বলুন", listening: "শুনছি…", wake_word_detected: "ওয়েক ওয়ার্ড শনাক্ত হয়েছে", speech_detected: "কথা শনাক্ত হয়েছে", recording: "রেকর্ড করছি…", transcribing: "কথা লিখে নিচ্ছি…", processing: "প্রসেস করছি…", thinking: "চিন্তা করছি…", generating_response: "উত্তর তৈরি করছি…", speaking: "বলছি… (থামাতে ট্যাপ করুন)", interrupted: "কথা থামানো হয়েছে", paused: "বিরতি", fallback: "বিকল্প ইঞ্জিন ব্যবহার করছি", error: "ভয়েসে সমস্যা হয়েছে" })[s] || s; });
+    Voice.on("status", st => {
+      if (engineInfo?.isConnected) engineInfo.textContent = st.wakeUnavailableReason ? st.wakeUnavailableReason :
+        `${st.wakeListening ? "🎙 Wake listening · " : ""}STT: ${st.engine.stt} · TTS: ${st.engine.tts} · ${st.engine.processing} · Mode: ${st.mode}`;
+      if (label.isConnected && Voice.state === "idle") label.textContent = st.wakeListening ? "জার্ভিস শব্দ শুনছি…" : "কোর-এ ট্যাপ করে কথা বলুন";
+    });
+    if (engineInfo) {
+      const st = Voice.status();
+      engineInfo.textContent = st.wakeUnavailableReason || `${st.wakeListening ? "🎙 Wake listening · " : ""}STT: ${st.engine.stt} · TTS: ${st.engine.tts} · Mode: ${st.mode}`;
+    }
+    if (Voice.status().wakeListening) label.textContent = "জার্ভিস শব্দ শুনছি…";
     $("#vCont", wrap).checked = Voice.cfg.continuous; $("#vWake", wrap).checked = Voice.cfg.wake; $("#vLang", wrap).value = Voice.cfg.lang;
     $("#vCont", wrap).onchange = e => Voice.save({ continuous: e.target.checked });
     $("#vLang", wrap).onchange = e => Voice.save({ lang: e.target.value });
-    $("#vWake", wrap).onchange = e => { Voice.save({ wake: e.target.checked }); if (e.target.checked) { Voice.startWake(cmd => handle(cmd)); toast("'Jarvis' বললেই শুনব (অ্যাপ স্ক্রিনে খোলা থাকলে)"); } else Voice.stopWake(); };
+    $("#vWake", wrap).onchange = e => {
+      Voice.save({ wake: e.target.checked });
+      if (e.target.checked) {
+        const started = Voice.startWake(cmd => handle(cmd));
+        const why = Voice.status().wakeUnavailableReason;
+        if (started) toast("'Jarvis' বললেই শুনব (অ্যাপ স্ক্রিনে খোলা থাকলে)");
+        else toast(why || "Wake phrase এখন চালু করা যায়নি", "error");
+      } else Voice.stopWake();
+    };
     $("#vStop", wrap).onclick = () => { Voice.stopSpeaking(); Voice.stopListening(); Voice.save({ continuous: false }); $("#vCont", wrap).checked = false; };
     const handle = async cmd => {
       let text = cmd;
@@ -384,12 +404,16 @@ Views.settings = {
     // Voice
     const vc = Voice.cfg;
     const voicePage = html(`<div class="card glass"><h3>ভয়েস সেটিংস</h3><div class="grid c2">
-      <label>Speech-to-Text ইঞ্জিন<select id="sStt"><option value="browser">Browser (Chrome, live)</option><option value="android">Android (Native SpeechRecognizer)</option><option value="cloud">Cloud Whisper (Groq/Gemini)</option></select></label>
+      <label>Hybrid Voice Mode<select id="sMode"><option value="AUTO">Auto</option><option value="LOCAL_ONLY">Local only (verified on-device)</option><option value="PREMIUM_CLOUD">Premium cloud STT</option><option value="MANUAL_PROVIDER">Manual provider</option><option value="LOW_POWER">Low power</option><option value="DATA_SAVER">Data saver</option></select></label>
+      <label>Speech-to-Text ইঞ্জিন<select id="sStt"><option value="auto">Auto (capability-aware)</option><option value="android">Android SpeechRecognizer</option><option value="browser">Browser SpeechRecognition</option><option value="cloud">Cloud Whisper (audio upload)</option></select></label>
       <label>ভাষা<select id="sLang"><option value="bn-BD">বাংলা (bn-BD)</option><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option><option value="ar-SA">Arabic</option><option value="hi-IN">Hindi</option></select></label>
-      <label>Text-to-Speech<select id="sTts"><option value="browser">Browser voices</option><option value="native">Android Native TTS</option></select></label>
-      <label>কণ্ঠ (Voice)<select id="sVoice"></select></label>
-      <label>গতি <input type="range" id="sRate" min=".5" max="2" step=".1"></label><label>পিচ <input type="range" id="sPitch" min=".5" max="2" step=".1"></label></div>
+      <label>Text-to-Speech<select id="sTts"><option value="auto">Auto</option><option value="browser">Browser voices</option><option value="native">Android Native TTS</option></select></label>
+      <label>Voice Personality<select id="sProfile"><option>Sweet Companion</option><option>Cute Friendly</option><option>Warm Natural</option><option>Calm and Relaxed</option><option>Elegant Premium</option><option>Professional Assistant</option><option>Energetic Assistant</option><option>Serious and Focused</option><option>Gentle Night Voice</option><option>Clear Instructional Voice</option></select></label>
+      <label>Speaking Speed<select id="sSpeed"><option value="auto">Adaptive</option><option value="slow">Slow</option><option value="normal">Normal</option><option value="fast">Fast</option><option value="custom">Custom slider</option></select></label>
+      <label>Custom Rate <input type="range" id="sRate" min=".5" max="2" step=".1"></label><label>Pitch (supported voices only) <input type="range" id="sPitch" min=".5" max="2" step=".1"></label></div>
       <label class="row"><input type="checkbox" id="sAuto"> ভয়েস মোডে উত্তর জোরে পড়ে শোনাবে</label>
+      <label class="row"><input type="checkbox" id="sCloud"> Cloud-এ অডিও পাঠানোর স্পষ্ট অনুমতি (Whisper / Cloud STT)</label>
+      <p class="small muted">LOCAL_ONLY মোডে নিশ্চিত on-device speech recognition না থাকলে JARVIS অডিও আপলোড বা network-backed recognition ব্যবহার করবে না। Browser/Android service-এর locality নিশ্চিত না হলে সেটিকে offline বলা হবে না।</p>
       <button class="btn" id="sTest">🔊 পরীক্ষা</button>
       <p class="small muted">বাংলা কণ্ঠের জন্য: Android Settings > Text-to-speech > Google TTS > বাংলা ভয়েস ডাউনলোড করুন।</p></div>`);
     pages.push(voicePage);
@@ -532,11 +556,16 @@ Views.settings = {
     const sv = $("#sVoice", v);
     const fillVoices = () => { sv.innerHTML = `<option value="">স্বয়ংক্রিয়</option>` + Voice.voices().map(x => `<option ${x.name === vc.voice ? "selected" : ""} value="${esc(x.name)}">${esc(x.name)} (${x.lang})</option>`).join(""); };
     fillVoices(); Voice.on("voices", fillVoices);
-    $("#sStt", v).value = vc.stt; $("#sLang", v).value = vc.lang; $("#sTts", v).value = vc.tts; $("#sRate", v).value = vc.rate; $("#sPitch", v).value = vc.pitch; $("#sAuto", v).checked = vc.autoSpeak;
+    $("#sMode", v).value = vc.mode; $("#sStt", v).value = vc.stt; $("#sLang", v).value = vc.lang; $("#sTts", v).value = vc.tts;
+    $("#sProfile", v).value = vc.profile; $("#sSpeed", v).value = vc.speedMode; $("#sRate", v).value = vc.rate; $("#sPitch", v).value = vc.pitch;
+    $("#sAuto", v).checked = vc.autoSpeak; $("#sCloud", v).checked = vc.allowCloudAudio;
+    $("#sMode", v).onchange = x => Voice.save({ mode: x.target.value });
     $("#sStt", v).onchange = x => Voice.save({ stt: x.target.value }); $("#sLang", v).onchange = x => Voice.save({ lang: x.target.value });
     $("#sTts", v).onchange = x => Voice.save({ tts: x.target.value }); sv.onchange = x => Voice.save({ voice: x.target.value });
+    $("#sProfile", v).onchange = x => Voice.save({ profile: x.target.value }); $("#sSpeed", v).onchange = x => Voice.save({ speedMode: x.target.value });
     $("#sRate", v).oninput = x => Voice.save({ rate: +x.target.value }); $("#sPitch", v).oninput = x => Voice.save({ pitch: +x.target.value });
     $("#sAuto", v).onchange = x => Voice.save({ autoSpeak: x.target.checked });
+    $("#sCloud", v).onchange = x => Voice.save({ allowCloudAudio: x.target.checked });
     $("#sTest", v).onclick = () => Voice.speak(Voice.cfg.lang.startsWith("bn") ? "আমি ই-লু জার্ভিস। আপনার সেবায় প্রস্তুত।" : "eLu JaRViS online and at your service.");
     // theme
     $$("[data-theme]", v).forEach(b => b.onclick = () => App.applyUI({ theme: b.dataset.theme }, true));

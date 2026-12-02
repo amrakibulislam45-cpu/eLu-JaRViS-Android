@@ -6,6 +6,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.Settings;
+import android.os.Build;
+import android.speech.SpeechRecognizer;
+import org.json.JSONObject;
 import android.webkit.JavascriptInterface;
 
 /** Explicit opt-in entry points for Android's special/runtime permissions. */
@@ -15,7 +18,23 @@ public final class JarvisWebInterface {
 
 
     @JavascriptInterface public void startSpeechRecognition(String language) {
-        if (activity instanceof MainActivity) ((MainActivity) activity).startNativeSpeechRecognition(language);
+        if (activity instanceof MainActivity) ((MainActivity) activity).startNativeSpeechRecognition(language, false);
+    }
+    @JavascriptInterface public void startSpeechRecognitionWithOptions(String language, boolean preferOffline) {
+        if (activity instanceof MainActivity) ((MainActivity) activity).startNativeSpeechRecognition(language, preferOffline);
+    }
+    @JavascriptInterface public String getSpeechCapabilities() {
+        JSONObject result = new JSONObject();
+        try {
+            boolean recognition = SpeechRecognizer.isRecognitionAvailable(activity);
+            boolean onDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    && SpeechRecognizer.isOnDeviceRecognitionAvailable(activity);
+            result.put("android_recognition_available", recognition);
+            result.put("android_on_device_available", onDevice);
+            result.put("native_tts_available", AndroidBridge.hasNativeTtsService());
+            result.put("android_sdk", Build.VERSION.SDK_INT);
+        } catch (Exception ignored) {}
+        return result.toString();
     }
     @JavascriptInterface public void cancelSpeechRecognition() {
         if (activity instanceof MainActivity) ((MainActivity) activity).cancelNativeSpeechRecognition();

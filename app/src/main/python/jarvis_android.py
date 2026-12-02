@@ -28,6 +28,14 @@ def start_server(home_dir: str, data_dir: str, frontend_dir: str, shared_storage
         os.environ["JARVIS_PORT"] = "8765"
         os.environ["JARVIS_EMBEDDED_ANDROID"] = "1"
 
+        # Migrate any legacy plaintext credentials before importing provider modules.
+        from backend.services import secret_store
+        if not secret_store.available():
+            raise RuntimeError("Android Keystore vault did not initialize; refusing to start with plaintext credential storage")
+        migration = secret_store.migrate_legacy_env_file(home / ".env")
+        if not secret_store.bootstrap():
+            raise RuntimeError("Could not load Android Keystore credentials")
+
         from werkzeug.serving import make_server
         from backend.app import create_app, setup_logging
         from backend import config
@@ -46,6 +54,9 @@ def start_server(home_dir: str, data_dir: str, frontend_dir: str, shared_storage
         for p in (config.DATA_DIR, config.UPLOAD_DIR, config.GENERATED_DIR, config.WORKSPACE_DIR, config.LOG_DIR):
             p.mkdir(parents=True, exist_ok=True)
         setup_logging()
+        if migration.get("migrated"):
+            import logging
+            logging.getLogger("jarvis").info("Migrated %s secret values into Android Keystore vault", migration["migrated"])
         app = create_app(start_scheduler=True)
         _server = make_server("127.0.0.1", 8765, app, threaded=True)
         _server_thread = threading.Thread(target=_server.serve_forever, name="elu-jarvis-http", daemon=True)

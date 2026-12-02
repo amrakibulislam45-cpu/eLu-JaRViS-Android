@@ -15,7 +15,7 @@ from flask import Flask, jsonify, send_from_directory
 from . import config
 from . import database as db
 from .routes.api import bp as api_bp
-from .services import scheduler
+from .services import scheduler, secret_store
 
 
 def setup_logging():
@@ -34,9 +34,13 @@ def create_app(start_scheduler: bool = True) -> Flask:
     app = Flask(__name__, static_folder=None)
     secret = config.SECRET_KEY
     if secret == "change-me-run-install-sh":
-        # generate & persist a random key so sessions survive restarts
-        secret = db.get_setting("_secret") or secrets.token_hex(32)
-        db.set_setting("_secret", secret)
+        # Prefer the Android Keystore vault on-device; keep the DB fallback for desktop tests.
+        stored_secret = secret_store.get("JARVIS_SECRET_KEY", "") if secret_store.available() else ""
+        secret = stored_secret if stored_secret and stored_secret != "change-me-run-install-sh" else (db.get_setting("_secret") or secrets.token_hex(32))
+        if secret_store.available():
+            secret_store.set("JARVIS_SECRET_KEY", secret)
+        else:
+            db.set_setting("_secret", secret)
     app.config.update(
         SECRET_KEY=secret,
         SESSION_COOKIE_HTTPONLY=True,

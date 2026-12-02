@@ -8,7 +8,7 @@
 | Login, PIN/password, session, pending action approval | `auth.py`, `/api/auth/*`, `/api/pending/*` | App-private SQLite + Flask session; preserved |
 | Conversation history, summary | `database.py`, `/api/conversations/*` | App-private SQLite; preserved |
 | Memory, preferences, export/search | `memory.py`, `/api/memory/*` | Preserved |
-| Voice input/output, wake word | `voice.js`, `/api/voice/*` | Android SpeechRecognizer native bridge / cloud Whisper; Android TextToSpeech native bridge; wake word while UI is open |
+| Hybrid voice input/output | `voice.js`, `services/voice.py`, `/api/voice/*` | Guarded voice state machine; verified on-device Android STT when available; Android/browser recognition only when locality policy permits; cloud audio upload needs explicit consent; Android Native TTS / browser speech synthesis; adaptive rate and 10 selectable profiles |
 | Web search, page reading, research, news, weather, world time | `web.py`, `/api/search`, `/api/research`, `/api/weather`, `/api/worldtime` | Preserved; online services need internet and configured provider |
 | Tasks, routines, reminders, recurring schedule | `scheduler.py`, `/api/tasks`, `/api/reminders`, `/api/automations` | In-process scheduler under foreground service; optional native reboot auto-start toggle; OS battery/force-stop restrictions apply |
 | Alarm | `/api/alarm` | Android `AlarmClock` intent opens native Clock app |
@@ -27,7 +27,7 @@
 | SMS, contacts, call log, phone call, email | `comms.py`, `/api/sms/*`, `/api/contacts`, `/api/email/*` | SMS/contact/call functions use Android native ContentResolver/SmsManager/Intent; email IMAP/SMTP remains provider-based |
 | System/device info, app list/launch, battery, Wi-Fi, location, torch, volume, brightness, clipboard, TTS, notification, vibration, wake lock, home-screen quick widget | `device.py`, `tools.py`, `android_native.py` | Native Android Java bridge; in-app permission dashboard, runtime/special access request, optional boot auto-start, Open/Stop home-screen widget, and feature-specific OS permission checks |
 | Password generator, phishing/link analysis, file checks, encrypted vault, backup/wipe | `security.py`, `/api/security/*` | Preserved; `cryptography` bundled |
-| Profile, assistant style, AI providers, configuration | `views-core.js`, `/api/settings` | Preserved; `.env` stored in app-private internal storage |
+| Profile, assistant style, AI providers, configuration | `views-core.js`, `/api/settings` | Preserved; non-secret settings in app-private `.env`; Android API keys/tokens/passwords encrypted with AES-GCM using Android Keystore key |
 
 ## Explicit limitations (not hidden)
 
@@ -37,3 +37,7 @@
 4. Android may restrict SMS/call-log access, background execution, location, all-files access, and special settings depending on Android version/manufacturer. Permission declaration alone cannot override Android system policy.
 5. AI providers, web research, email, smart-home and image generation require network access and valid credentials/configuration unless an accessible local service is configured. Ollama settings remain available, but its engine and model are not included in the APK.
 6. Reboot auto-start is optional and can still be denied by Android/OEM background-start policies; force-stop may disable scheduled restart until the user opens the app again.
+7. There is no dedicated low-power wake-word model in this build. The foreground wake phrase loop relies on the available recognition service and is not a 24/7 offline detector.
+8. Premium cloud neural TTS is not integrated. The router reports it as unavailable rather than silently substituting a local engine.
+9. Android Keystore migration and encrypted read/write require an actual Android device or emulator; desktop tests exercise only the development fallback.
+10. This source remains `targetSdk 30`; upgrading target SDK and foreground-service declarations requires a separate Android 14+ runtime verification pass.

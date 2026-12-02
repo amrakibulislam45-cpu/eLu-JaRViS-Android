@@ -15,7 +15,7 @@ from werkzeug.utils import secure_filename
 from .. import auth, config
 from .. import database as db
 from ..services import (agent, assistant, calc, coding, comms, device, documents, education, files, finance, llm,
-                        media, memory, scheduler, security, smarthome, android_native, tools, web)
+                        media, memory, scheduler, security, smarthome, android_native, tools, web, voice, secret_store)
 
 bp = Blueprint("api", __name__, url_prefix="/api")
 
@@ -124,8 +124,18 @@ def chat():
 def voice_stt():
     """Speech-to-text: uploaded audio -> Whisper/Gemini, or no file -> Android speech recognizer."""
     if "file" in request.files:
+        preferences = db.get_setting("voice_preferences", voice.DEFAULT_SETTINGS)
+        stored_mode = str(preferences.get("mode", "AUTO")).upper()
+        if (not preferences.get("allow_cloud_audio", False) or
+                stored_mode in ("LOCAL_ONLY", "LOW_POWER", "DATA_SAVER")):
+            raise ValueError("এই mode-এ cloud audio processing অনুমোদিত নয়। Voice Settings-এ mode ও explicit permission পরীক্ষা করুন।")
         p = save_upload()
-        return ok(text=llm.transcribe(p.read_bytes(), p.name, request.form.get("language") or None), engine="cloud")
+        try:
+            result = llm.transcribe(p.read_bytes(), p.name, request.form.get("language") or None)
+            return ok(text=result, engine="cloud", processing="cloud")
+        finally:
+            try: p.unlink(missing_ok=True)
+            except OSError: pass
     return ok(text=android_native.speech_to_text(), engine="android")
 
 
@@ -133,8 +143,63 @@ def voice_stt():
 @auth.login_required
 def voice_tts():
     b = body()
-    android_native.speak(b.get("text", ""), b.get("lang") or None, float(b.get("rate", 1.0)))
-    return ok()
+    android_native.speak(b.get("text", ""), b.get("lang") or None, float(b.get("rate", 1.0)), float(b.get("pitch", 1.0)))
+    return ok(engine="android_native_tts", processing="local")
+
+
+@bp.post("/voice/stop")
+@auth.login_required
+def voice_stop():
+    return ok(result=android_native.stop_speaking())
+
+
+@bp.get("/voice/settings")
+@auth.login_required
+def voice_settings_get():
+    preferences = db.get_setting("voice_preferences", voice.DEFAULT_SETTINGS)
+    return ok(preferences=voice.validate_settings(preferences, {}))
+
+
+@bp.post("/voice/settings")
+@auth.login_required
+def voice_settings_save():
+    b = body()
+    incoming = b.get("preferences", b)
+    preferences = voice.validate_settings(db.get_setting("voice_preferences", voice.DEFAULT_SETTINGS), incoming)
+    db.set_setting("voice_preferences", preferences)
+    return ok(preferences=preferences)
+
+
+@bp.post("/voice/route")
+@auth.login_required
+def voice_route():
+    b = body()
+    task = str(b.get("task", "")).lower()
+    if task not in ("stt", "tts"):
+        raise ValueError("Voice task অবশ্যই stt অথবা tts হতে হবে")
+    stored = db.get_setting("voice_preferences", voice.DEFAULT_SETTINGS)
+    preferences = voice.validate_settings(stored, b.get("preferences", {}))
+    decision = voice.choose_engine(
+        task, preferences, b.get("capabilities", {}),
+        network_available=bool(b.get("network_available", True)),
+        battery_percent=b.get("battery_percent"),
+    )
+    return ok(decision=decision)
+
+
+@bp.post("/voice/state")
+@auth.login_required
+def voice_state_update():
+    b = body()
+    snapshot = voice.STATE_MACHINE.transition(b.get("state", ""), b.get("reason", ""))
+    return ok(**snapshot)
+
+
+@bp.get("/voice/status")
+@auth.login_required
+def voice_status():
+    return ok(state=voice.STATE_MACHINE.snapshot(),
+              preferences=voice.validate_settings(db.get_setting("voice_preferences", voice.DEFAULT_SETTINGS), {}))
 
 
 @bp.get("/conversations")
@@ -1145,20 +1210,34 @@ def settings_save():
 
 
 def _write_env(updates: dict):
-    """Saves keys into the local .env file (never sent anywhere, chmod 600)."""
+    """Persist ordinary settings in .env; use Android Keystore for secrets on-device."""
     path = getattr(config, "ENV_FILE", config.BASE_DIR / ".env")
+    secure_names = {k for k in updates if secret_store.is_sensitive_name(k) and secret_store.available()}
+    for key in secure_names:
+        # A secret is written to the Keystore first; only then is its plaintext env line removed.
+        secret_store.set(key, str(updates[key]))
+        if secret_store.get(key, "") != str(updates[key] or ""):
+            raise RuntimeError(f"Encrypted secret verification failed for {key}")
+
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     done = set()
-    for i, line in enumerate(lines):
-        k = line.split("=", 1)[0].strip()
-        if k in updates:
-            lines[i] = f"{k}={updates[k]}"
-            done.add(k)
-    for k, v in updates.items():
-        if k not in done:
-            lines.append(f"{k}={v}")
-        os.environ[k] = str(v)
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    kept = []
+    for line in lines:
+        key = line.split("=", 1)[0].strip()
+        if key in secure_names:
+            continue
+        if key in updates:
+            kept.append(f"{key}={updates[key]}")
+            done.add(key)
+        else:
+            kept.append(line)
+    for key, value in updates.items():
+        if key in secure_names:
+            continue
+        if key not in done:
+            kept.append(f"{key}={value}")
+        os.environ[key] = str(value)
+    path.write_text("\n".join(kept) + "\n", encoding="utf-8")
     try:
         path.chmod(0o600)
     except OSError:

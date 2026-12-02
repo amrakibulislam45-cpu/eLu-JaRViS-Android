@@ -32,6 +32,7 @@ import android.provider.ContactsContract;
 import android.provider.Settings;
 import android.telephony.SmsManager;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.hardware.camera2.CameraManager;
 import android.text.TextUtils;
 import android.webkit.MimeTypeMap;
@@ -39,6 +40,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.File;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -47,6 +51,9 @@ public final class AndroidBridge {
     private static Context app;
     private static TextToSpeech tts;
     private static CountDownLatch ttsReady;
+    private static final Map<String, CountDownLatch> TTS_PENDING = new ConcurrentHashMap<>();
+    private static final Map<String, String> TTS_ERRORS = new ConcurrentHashMap<>();
+    private static final AtomicInteger TTS_SEQUENCE = new AtomicInteger();
     private static PowerManager.WakeLock wakeLock;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final String CHANNEL = "elu_jarvis_alerts";
@@ -56,6 +63,7 @@ public final class AndroidBridge {
 
     public static void initialize(Context context) {
         app = context.getApplicationContext();
+        ApiKeyVault.initialize(app);
         ensureNotificationChannel();
     }
 
@@ -162,26 +170,97 @@ public final class AndroidBridge {
     }
 
     public static String speak(String text, String language, double rate) {
-        final CountDownLatch latch;
+        return speak(text, language, rate, 1.0);
+    }
+
+    public static String speak(String text, String language, double rate, double pitch) {
+        final CountDownLatch ready;
         synchronized (AndroidBridge.class) {
-            if (tts == null) {
+            if (tts == null && ttsReady == null) {
                 ttsReady = new CountDownLatch(1);
                 MAIN.post(() -> {
                     synchronized (AndroidBridge.class) {
-                        tts = new TextToSpeech(ctx(), status -> { if (ttsReady != null) ttsReady.countDown(); });
+                        tts = new TextToSpeech(ctx(), status -> {
+                            synchronized (AndroidBridge.class) {
+                                if (tts != null && status == TextToSpeech.SUCCESS) installTtsListener(tts);
+                                if (ttsReady != null) ttsReady.countDown();
+                            }
+                        });
                     }
                 });
             }
-            latch = ttsReady;
+            ready = ttsReady;
         }
-        try { if (latch != null) latch.await(8, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        try {
+            if (ready != null && !ready.await(8, TimeUnit.SECONDS))
+                throw new IllegalStateException("Android Text-to-Speech initialization timed out");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Speech request interrupted", e);
+        }
+
+        String utteranceId = "elu-jarvis-tts-" + TTS_SEQUENCE.incrementAndGet();
+        CountDownLatch completed = new CountDownLatch(1);
         synchronized (AndroidBridge.class) {
             if (tts == null) throw new IllegalStateException("Android Text-to-Speech engine unavailable");
-            if (!TextUtils.isEmpty(language)) tts.setLanguage(Locale.forLanguageTag(language.replace('_', '-')));
+            if (!TextUtils.isEmpty(language)) {
+                int languageResult = tts.setLanguage(Locale.forLanguageTag(language.replace('_', '-')));
+                if (languageResult == TextToSpeech.LANG_MISSING_DATA || languageResult == TextToSpeech.LANG_NOT_SUPPORTED)
+                    throw new IllegalStateException("এই ভাষার জন্য Android TTS voice data ইনস্টল করা নেই");
+            }
             tts.setSpeechRate((float) Math.max(0.5, Math.min(2.0, rate)));
-            tts.speak(text == null ? "" : text.substring(0, Math.min(3000, text.length())), TextToSpeech.QUEUE_FLUSH, null, "elu-jarvis-tts");
+            tts.setPitch((float) Math.max(0.5, Math.min(2.0, pitch)));
+            TTS_PENDING.put(utteranceId, completed);
+            int result = tts.speak(text == null ? "" : text.substring(0, Math.min(3000, text.length())),
+                    TextToSpeech.QUEUE_FLUSH, null, utteranceId);
+            if (result == TextToSpeech.ERROR) {
+                TTS_PENDING.remove(utteranceId);
+                throw new IllegalStateException("Android Text-to-Speech rejected the request");
+            }
         }
-        return "speaking";
+        try {
+            if (!completed.await(180, TimeUnit.SECONDS))
+                throw new IllegalStateException("Android Text-to-Speech playback timed out");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Speech playback interrupted", e);
+        } finally {
+            TTS_PENDING.remove(utteranceId);
+        }
+        String speechError = TTS_ERRORS.remove(utteranceId);
+        if (speechError != null) throw new IllegalStateException("Android TTS playback failed: " + speechError);
+        return "finished";
+    }
+
+    private static void installTtsListener(TextToSpeech engine) {
+        engine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+            private void complete(String id) {
+                CountDownLatch latch = TTS_PENDING.remove(id);
+                if (latch != null) latch.countDown();
+            }
+            @Override public void onStart(String id) {}
+            @Override public void onDone(String id) { complete(id); }
+            @Override public void onError(String id) { TTS_ERRORS.put(id, "TTS engine returned an error"); complete(id); }
+            @Override public void onError(String id, int errorCode) { TTS_ERRORS.put(id, "TTS error code " + errorCode); complete(id); }
+            @Override public void onStop(String id, boolean interrupted) { complete(id); }
+        });
+    }
+
+    public static String stopSpeaking() {
+        synchronized (AndroidBridge.class) {
+            if (tts != null) tts.stop();
+            for (CountDownLatch latch : TTS_PENDING.values()) latch.countDown();
+            TTS_PENDING.clear();
+            TTS_ERRORS.clear();
+        }
+        return "stopped";
+    }
+
+    public static boolean hasNativeTtsService() {
+        try {
+            Intent intent = new Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE);
+            return !ctx().getPackageManager().queryIntentServices(intent, 0).isEmpty();
+        } catch (Exception e) { return false; }
     }
 
     public static String vibrate(long milliseconds) {
