@@ -1,0 +1,76 @@
+plugins {
+    id 'com.android.application'
+    id 'com.chaquo.python'
+}
+
+// Release signing: values come from environment variables (set by the GitHub workflow).
+def keystorePath = System.getenv('KEYSTORE_PATH')
+
+android {
+    namespace 'com.elu.jarvis'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.elu.jarvis'
+        minSdk 24
+        targetSdk 30
+        versionCode 2
+        versionName '2.0.0-standalone'
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePath) {
+                storeFile file(keystorePath)
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS')
+                keyPassword System.getenv('KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            // Without a keystore the release APK stays unsigned (assembleRelease still succeeds).
+            if (keystorePath) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+
+    packagingOptions {
+        jniLibs { useLegacyPackaging = true }
+    }
+}
+
+chaquopy {
+    defaultConfig {
+        version '3.13'
+        // Chaquopy needs Python 3.13 on the BUILD machine (same major.minor as the app).
+        def bp = System.getenv('CHAQUOPY_BUILD_PYTHON')
+        if (bp) { buildPython bp }
+        pip {
+            // Pure-Python packages are pinned.
+            install 'flask==3.1.2'
+            install 'requests==2.32.5'
+            install 'pypdf==6.3.0'
+            install 'fpdf2==2.8.4'
+            install 'openpyxl==3.1.5'
+            install 'python-docx==1.2.0'
+            install 'python-pptx==1.0.2'
+            // Native packages: NOT pinned. Chaquopy 17 uses --only-binary, so pip must pick
+            // whichever Android wheel exists in Chaquopy's repository for Python 3.13.
+            install 'Pillow'
+            install 'cryptography'
+            install 'lxml'
+        }
+    }
+}
